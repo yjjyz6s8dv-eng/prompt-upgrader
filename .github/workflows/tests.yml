@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Validate plugin manifests
+        shell: bash
+        run: |
+          for f in .claude-plugin/marketplace.json \
+                   prompt-upgrader/.claude-plugin/plugin.json \
+                   prompt-upgrader/hooks/hooks.json; do
+            python -m json.tool "$f" > /dev/null && echo "valid: $f"
+          done
+
+      - name: Run unit tests
+        working-directory: prompt-upgrader
+        run: python -m unittest discover tests -v

@@ -1,0 +1,12 @@
+{
+  "name": "adam-plugins",
+  "owner": { "name": "Adam Sochor" },
+  "plugins": [
+    {
+      "name": "prompt-upgrader",
+      "source": "./prompt-upgrader",
+      "version": "2.0.0",
+      "description": "Write your request in any language, however messy. prompt-upgrader turns it into a clear, structured English prompt, asks only for the context that really matters, then gets it done."
+    }
+  ]
+}
