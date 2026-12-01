@@ -25,7 +25,7 @@ Illustrative example (Czech in, English prompt out):
 
 ## Install
 
-Requires Claude Code and Python 3.9+ (`python --version` in a terminal; get it from [python.org](https://www.python.org/downloads/) if missing).
+Requires Claude Code and Python 3.10+ (`python --version` in a terminal; get it from [python.org](https://www.python.org/downloads/) if missing).
 
 In Claude Code:
 

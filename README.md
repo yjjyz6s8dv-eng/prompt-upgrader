@@ -9,7 +9,7 @@ A plugin for [Claude Code](https://claude.com/claude-code)
 [![tests](https://github.com/yjjyz6s8dv-eng/prompt-upgrader/actions/workflows/tests.yml/badge.svg)](https://github.com/yjjyz6s8dv-eng/prompt-upgrader/actions/workflows/tests.yml)
 [![version](https://img.shields.io/badge/version-2.0.0-blue)](prompt-upgrader/CHANGELOG.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![python](https://img.shields.io/badge/python-3.9%2B-informational)](https://www.python.org/downloads/)
+[![python](https://img.shields.io/badge/python-3.10%2B-informational)](https://www.python.org/downloads/)
 
 </div>
 
@@ -49,7 +49,7 @@ your message (any language)
 
 ## Install
 
-Requires Claude Code and Python 3.9+.
+Requires Claude Code and Python 3.10+.
 
 ```
 /plugin marketplace add yjjyz6s8dv-eng/prompt-upgrader
