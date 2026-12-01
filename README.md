@@ -99,4 +99,4 @@ python -m unittest discover tests
 
 ## License
 
-[MIT](LICENSE) © 2026 Adam Sochor
+[MIT](LICENSE) © 2026 yjjyz6s8dv-eng
