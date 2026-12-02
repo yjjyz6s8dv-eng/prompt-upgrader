@@ -1,6 +1,10 @@
 {
   "name": "prompt-upgrader",
-  "owner": { "name": "yjjyz6s8dv-eng", "url": "https://github.com/yjjyz6s8dv-eng" },
+  "description": "prompt-upgrader: write your request in any language and get a clear, structured English prompt. A Claude Code plugin.",
+  "owner": {
+    "name": "yjjyz6s8dv-eng",
+    "url": "https://github.com/yjjyz6s8dv-eng"
+  },
   "plugins": [
     {
       "name": "prompt-upgrader",
