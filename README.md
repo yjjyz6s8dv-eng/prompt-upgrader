@@ -53,7 +53,7 @@ Requires Claude Code and Python 3.10+.
 
 ```
 /plugin marketplace add yjjyz6s8dv-eng/prompt-upgrader
-/plugin install prompt-upgrader@yjjyz6s8dv-eng
+/plugin install prompt-upgrader@prompt-upgrader
 ```
 
 Start a new session. That's it: from now on every message is upgraded automatically.
