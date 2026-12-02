@@ -2,7 +2,7 @@
   "name": "prompt-upgrader",
   "version": "2.0.0",
   "description": "Write your request in any language, however messy. prompt-upgrader turns it into a clear, structured English prompt, asks only for the context that really matters, then gets it done.",
-  "author": { "name": "Adam Sochor" },
+  "author": { "name": "yjjyz6s8dv-eng", "url": "https://github.com/yjjyz6s8dv-eng" },
   "license": "MIT",
   "keywords": ["prompt", "prompt-engineering", "multilingual", "beginners", "translation", "clarity"]
 }

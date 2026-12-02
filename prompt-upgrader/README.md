@@ -31,10 +31,10 @@ In Claude Code:
 
 ```
 /plugin marketplace add yjjyz6s8dv-eng/prompt-upgrader
-/plugin install prompt-upgrader@adam-plugins
+/plugin install prompt-upgrader@yjjyz6s8dv-eng
 ```
 
-Then start a new session. To update later: `/plugin marketplace update adam-plugins`.
+Then start a new session. To update later: `/plugin marketplace update yjjyz6s8dv-eng`.
 
 Offline alternative: download the repository, unzip it (for example to `C:\Users\you\prompt-upgrader`) and use that folder path in `/plugin marketplace add`.
 
