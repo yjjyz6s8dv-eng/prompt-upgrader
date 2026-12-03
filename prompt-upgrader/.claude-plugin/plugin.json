@@ -1,6 +1,6 @@
 {
   "name": "prompt-upgrader",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Write your request in any language, however messy. prompt-upgrader turns it into a clear, structured English prompt, asks only for the context that really matters, then gets it done.",
   "author": {
     "name": "yjjyz6s8dv-eng",

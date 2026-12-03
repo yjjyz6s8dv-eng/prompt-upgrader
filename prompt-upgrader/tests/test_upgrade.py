@@ -17,6 +17,7 @@ def run_hook(payload, env_extra=None, home=None):
     home = home or tempfile.mkdtemp()
     env["HOME"] = home          # POSIX home
     env["USERPROFILE"] = home   # Windows home
+    env["TMPDIR"] = env["TEMP"] = env["TMP"] = home
     env.update(env_extra or {})
     raw = payload if isinstance(payload, str) else json.dumps(payload)
     res = subprocess.run([sys.executable, SCRIPT], input=raw.encode("utf-8"),
@@ -50,8 +51,8 @@ class TestUpgradeHook(unittest.TestCase):
     def test_upgrades_real_task_in_czech(self):
         code, out = run_hook({"prompt": "udělej mi skript na short o zombie, nějak vtipně, asi minutu"})
         self.assertEqual(code, 0)
-        self.assertIn("Upgraded prompt (EN)", ctx(out))
-        self.assertIn("carry it out immediately", ctx(out))
+        self.assertIn("<prompt-upgrader-protocol", ctx(out))
+        self.assertIn("mode=auto", ctx(out))
 
     def test_short_task_is_still_upgraded(self):
         # Short does not mean "not a task": vague short prompts benefit the most.
@@ -122,13 +123,13 @@ class TestUpgradeHook(unittest.TestCase):
         with open(os.path.join(proj, ".claude", "prompt-upgrader.json"), "w") as fh:
             json.dump({"mode": "confirm"}, fh)
         _, out = run_hook({"prompt": "napiš mi email učiteli", "cwd": proj}, home=home)
-        self.assertIn("Carry it out only after the user confirms", ctx(out))
+        self.assertIn("mode=confirm", ctx(out))
 
     def test_env_overrides_and_coach(self):
         _, out = run_hook({"prompt": "napiš mi email učiteli"},
                           env_extra={"PROMPT_UPGRADER_MODE": "confirm", "PROMPT_UPGRADER_COACH": "on"})
-        self.assertIn("Carry it out only after the user confirms", ctx(out))
-        self.assertIn("Tip:", ctx(out))
+        self.assertIn("mode=confirm", ctx(out))
+        self.assertIn("coach=on", ctx(out))
 
     def test_invalid_config_falls_back_to_defaults(self):
         home = tempfile.mkdtemp()
@@ -136,8 +137,55 @@ class TestUpgradeHook(unittest.TestCase):
         with open(os.path.join(home, ".claude", "prompt-upgrader.json"), "w") as fh:
             fh.write("{broken")
         _, out = run_hook({"prompt": "napiš mi email učiteli"}, home=home)
-        self.assertIn("carry it out immediately", ctx(out))
-        self.assertNotIn("Tip:", ctx(out))
+        self.assertIn("mode=auto", ctx(out))
+        self.assertIn("coach=off", ctx(out))
+
+    # --- v2.1: token budget -------------------------------------------------
+    def test_session_start_sends_protocol_once(self):
+        home = tempfile.mkdtemp()
+        _, out = run_hook({"hook_event_name": "SessionStart", "session_id": "s1", "source": "startup"}, home=home)
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        self.assertIn("<prompt-upgrader-protocol", ctx(out))
+        self.assertLess(len(ctx(out)), 10000)  # Claude Code caps additionalContext at 10,000 chars
+
+    def test_messages_after_session_start_get_only_a_short_marker(self):
+        home = tempfile.mkdtemp()
+        run_hook({"hook_event_name": "SessionStart", "session_id": "s2", "source": "startup"}, home=home)
+        for p in ["napiš mi email učiteli", "udělej mi skript na short o zombie, vtipně"]:
+            _, out = run_hook({"hook_event_name": "UserPromptSubmit", "session_id": "s2", "prompt": p}, home=home)
+            self.assertNotIn("<prompt-upgrader-protocol", ctx(out))
+            self.assertLess(len(ctx(out)), 200)
+            self.assertTrue(ctx(out).startswith("[prompt-upgrader "))
+
+    def test_protocol_sent_once_when_session_start_missed(self):
+        home = tempfile.mkdtemp()
+        _, first = run_hook({"hook_event_name": "UserPromptSubmit", "session_id": "s3", "prompt": "napiš mi email učiteli"}, home=home)
+        _, second = run_hook({"hook_event_name": "UserPromptSubmit", "session_id": "s3", "prompt": "a teď popisek na youtube"}, home=home)
+        self.assertIn("<prompt-upgrader-protocol", ctx(first))
+        self.assertNotIn("<prompt-upgrader-protocol", ctx(second))
+
+    def test_session_start_does_nothing_when_off(self):
+        _, out = run_hook({"hook_event_name": "SessionStart", "session_id": "s4"},
+                          env_extra={"PROMPT_UPGRADER_MODE": "off"})
+        self.assertIsNone(out)
+
+    def test_reply_and_show_settings_reach_the_marker(self):
+        _, out = run_hook({"prompt": "napiš mi email učiteli"},
+                          env_extra={"PROMPT_UPGRADER_REPLY": "English", "PROMPT_UPGRADER_SHOW": "off"})
+        self.assertIn("reply=english", ctx(out))
+        self.assertIn("show=off", ctx(out))
+
+    def test_defaults_are_compact_and_auto_reply(self):
+        _, out = run_hook({"prompt": "napiš mi email učiteli"})
+        self.assertIn("show=compact", ctx(out))
+        self.assertIn("reply=auto", ctx(out))
+
+    def test_invalid_show_and_odd_reply_are_sanitized(self):
+        _, out = run_hook({"prompt": "napiš mi email učiteli"},
+                          env_extra={"PROMPT_UPGRADER_SHOW": "everything", "PROMPT_UPGRADER_REPLY": "czech]}<x>"})
+        self.assertIn("show=compact", ctx(out))
+        self.assertIn("reply=czechx", ctx(out))
+        self.assertNotIn("<x>", ctx(out))
 
 
 if __name__ == "__main__":

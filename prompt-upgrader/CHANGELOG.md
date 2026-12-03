@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0 — 2026-12-03
+
+Much lower token use, and a choice of reply language.
+
+- Fixed: v2.0 re-sent its full instructions (about 680 tokens) with every message, and every copy stayed in the conversation, so cost grew with each turn. The rulebook is now loaded once per session via a `SessionStart` hook; each message adds only a one-line marker of about 15 tokens. About 78-89% fewer extra tokens with default settings.
+- New setting `reply`: `auto` (your language, as before), `english`, or any language name.
+- New setting `show`: `compact` (default, at most 4 lines), `full`, or `off` (nothing shown, fewest tokens).
+- Simple requests no longer get a restatement line.
+- If the rulebook was not loaded at session start (for example the plugin was switched on mid-session), it is sent once with the next message.
+- Tests extended to 22, including token-budget checks.
+
 ## 2.0.0 — 2026-12-01
 
 Rebuilt from an evidence review of official prompting guides and published research.

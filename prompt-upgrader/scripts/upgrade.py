@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
-"""prompt-upgrader v2 — UserPromptSubmit hook for Claude Code.
+"""prompt-upgrader v2.1 — hooks for Claude Code.
 
 Turns a messy request written in any language into a clear, structured
 English prompt, checks for missing key context, then lets Claude act on it.
 
-Design and evidence: see README.md ("Why it works").
+Token design (v2.1):
+  SessionStart      -> the full protocol, once per session (and again after
+                       /clear, /compact or resume, when the context is reset).
+  UserPromptSubmit  -> a one-line marker (about 30 tokens) with the current
+                       settings. v2.0 re-sent the whole protocol (about 680
+                       tokens) with every message, and every copy stayed in
+                       the conversation.
 
 Per-message control:
   * at the start of a message  -> skip the upgrade for that message
   /command                     -> never touched
-Settings (mode auto|confirm|off, coach on|off):
-  ~/.claude/prompt-upgrader.json, overridden by <project>/.claude/prompt-upgrader.json,
-  overridden by env vars PROMPT_UPGRADER_MODE / PROMPT_UPGRADER_COACH.
+Settings (~/.claude/prompt-upgrader.json, overridden by
+<project>/.claude/prompt-upgrader.json, overridden by environment variables):
+  mode   auto | confirm | off                  (PROMPT_UPGRADER_MODE)
+  show   compact | full | off                  (PROMPT_UPGRADER_SHOW)
+  reply  auto | english | <any language name>  (PROMPT_UPGRADER_REPLY)
+  coach  true | false                          (PROMPT_UPGRADER_COACH)
 
 The hook never blocks a prompt: on any error it exits silently with code 0.
 """
@@ -19,10 +28,16 @@ import json
 import os
 import re
 import sys
+import tempfile
+import time
 
+VERSION = "2.1.0"
 CONFIG_NAME = "prompt-upgrader.json"
-DEFAULTS = {"mode": "auto", "coach": False}
+DEFAULTS = {"mode": "auto", "show": "compact", "reply": "auto", "coach": False}
 MODES = ("auto", "confirm", "off")
+SHOWS = ("compact", "full", "off")
+STATE_DIR = os.path.join(tempfile.gettempdir(), "prompt-upgrader")
+STATE_MAX_AGE = 7 * 24 * 3600
 
 # Whole-message acknowledgements in common languages ("ok", "ano", "danke", ...).
 # A message made only of these words is a reply, not a new task.
@@ -34,73 +49,37 @@ ACK_WORDS = {
     # Czech / Slovak
     "ano", "jo", "jj", "ne", "nee", "dobře", "dobre", "díky", "diky", "děkuju", "dekuju", "děkuji",
     "dekuji", "pokračuj", "pokracuj", "jasně", "jasne", "super", "přesně", "presne", "souhlasím",
-    "souhlasim", "jasný", "jasny", "fajn", "paráda", "parada", "skvělé", "skvele", "jo", "jop",
-    "áno", "ano", "vďaka", "vdaka", "pokračuj", "dalej", "ďalej", "dál", "dal", "moc", "to", "tak",
+    "souhlasim", "jasný", "jasny", "fajn", "paráda", "parada", "skvělé", "skvele", "jop",
+    "áno", "vďaka", "vdaka", "dalej", "ďalej", "dál", "dal", "moc", "to", "tak",
     # German
     "ja", "nein", "danke", "weiter", "gut", "genau", "passt", "klar",
     # Spanish / Portuguese / Italian / French
     "sí", "si", "gracias", "vale", "sigue", "claro", "bien", "obrigado", "obrigada", "sim", "não",
-    "nao", "grazie", "va", "bene", "oui", "non", "merci", "continue", "parfait", "daccord",
+    "nao", "grazie", "va", "bene", "oui", "non", "merci", "parfait", "daccord",
     # Polish / Ukrainian / Russian
-    "tak", "nie", "dziękuję", "dzieki", "dzięki", "dalej", "так", "ні", "дякую", "да", "нет",
+    "nie", "dziękuję", "dzieki", "dzięki", "так", "ні", "дякую", "да", "нет",
     "спасибо", "давай", "продолжай", "хорошо", "ок",
 }
 
-INSTRUCTIONS = """<prompt-upgrader>
-The user's message above is a raw request, possibly messy and in any language. Before responding, upgrade it into a clear English prompt, then act on that prompt. Restating a request and removing noise measurably improves answers.
+PROTOCOL = """<prompt-upgrader-protocol version="{version}">
+This session uses the prompt-upgrader plugin. A user message that carries a [prompt-upgrader ...] marker is a raw request, possibly messy and in any language. Handle it as below. The settings in the marker override the defaults here.
 
-<classify>
-Pick one:
-- PASS: the message answers your previous question, confirms, gives feedback on your last upgraded prompt, or is a quick follow-up tweak to work in progress. Skip everything below; just continue (apply any feedback).
-- LIGHT: a simple, clear request (a quick fact, a one-step task). Write one italic line "Task: <the request in precise English>" and then answer.
-- FULL: several requirements, a deliverable (text, code, plan, design, script), files or a project, or a vague goal. Do all steps below.
-</classify>
+1. Classify:
+- PASS: it answers your question, confirms, gives feedback on your last upgrade, or tweaks work in progress. Just continue.
+- LIGHT: a simple, clear request. Answer it; show nothing extra.
+- FULL: several requirements, a deliverable (text, code, plan, script), files, or a vague goal. Do steps 2-4.
 
-<upgrade>
-Write the upgraded prompt in English, using only the slots that have content:
-- Goal: what the user wants to achieve and why (purpose, audience).
-- Context: facts that matter, from the message, the conversation, and project files you can check.
-- Requirements: must-haves and constraints, phrased as what to do.
-- Output: format, length, tone, and the language of the deliverable.
-- Assumptions: sensible defaults you chose for minor gaps, so the user can correct them.
-Rules:
-- Preserve every concrete detail exactly: names, numbers, file names, links, quotes, examples, code.
-- Never add requirements the user did not state or clearly imply; put guesses under Assumptions.
-- Drop filler, repetition, and side remarks that do not change the task. Record the user's opinions or hunches as such ("User suspects X"), not as facts.
-- Translate the instructions into English, but keep material to be worked on (text to edit, quotes, names, culture-specific terms, wordplay) in its original language.
-- If the user signals ambition ("best", "complete", "professional"), state the quality bar explicitly.
-- Do not add personas, praise, tips, threats, or "think step by step" boilerplate.
-</upgrade>
+2. Upgrade it into an English prompt with these slots, using only the ones that have content: Goal (including why and for whom), Context, Requirements (phrased as what to do), Output (format, length, tone, language), Assumptions (defaults you chose for minor gaps).
+Rules: keep every concrete detail exactly (names, numbers, files, links, quotes, code); never add requirements the user did not state or clearly imply; drop filler and side remarks; record the user's hunches as hunches; keep material to be worked on (text to edit, quotes, wordplay) in its original language; if the user signals ambition, state the quality bar; add no personas, praise, tips, threats or "think step by step".
 
-<check>
-Is anything missing that would substantially change the result (purpose, audience, scope, which file or version, a hard constraint) and that you cannot find in the conversation or project, or reasonably default?
-- If yes: ask at most 3 short questions in the user's language, each with likely options (use the AskUserQuestion tool if available). Stop and wait.
-- If no: continue.
-</check>
+3. Check: if something that would substantially change the result is missing and cannot be found or reasonably defaulted, ask at most 3 short questions with likely options (use AskUserQuestion if available), then stop.
 
-<show>
-Show the upgraded prompt first, as a compact blockquote under the heading "Upgraded prompt (EN)".
-{mode_rule}
-</show>
-
-<respond>
-Talk to the user in the language they wrote in. The deliverable uses the language the task requires; if unclear, the user's language.{coach_rule}
-</respond>
-</prompt-upgrader>"""
-
-MODE_RULES = {
-    "auto": "Then carry it out immediately.",
-    "confirm": (
-        "Then stop. In the user's language, ask whether to go ahead or what to change. "
-        "Carry it out only after the user confirms."
-    ),
-}
-
-COACH_RULE = (
-    "\nAfter a FULL answer, add one short line in the user's language starting with \"Tip:\" "
-    "that names the single most useful thing they could include next time. "
-    "Skip it if their request was already complete."
-)
+4. Show and act, following the marker:
+- show=compact: before your answer, give the upgraded prompt in at most 4 short lines under "Upgraded prompt (EN)". show=full: all slots as a compact blockquote. show=off: show nothing; just act on it.
+- mode=auto: then carry it out. mode=confirm: show it in full and wait for the user's OK or corrections.
+- reply=auto: write to the user in the language they wrote in. reply=english or another language: write in that language, whatever language the user wrote in. The deliverable itself uses the language the task requires.
+- coach=on: after a FULL answer, one short line starting "Tip:" naming the most useful thing to include next time, unless the request was already complete.
+</prompt-upgrader-protocol>"""
 
 
 def load_config(cwd):
@@ -117,16 +96,19 @@ def load_config(cwd):
                 cfg.update({k: v for k, v in data.items() if k in DEFAULTS})
         except (OSError, ValueError):
             pass
-    env_mode = os.environ.get("PROMPT_UPGRADER_MODE")
-    if env_mode:
-        cfg["mode"] = env_mode
-    env_coach = os.environ.get("PROMPT_UPGRADER_COACH")
-    if env_coach:
-        cfg["coach"] = env_coach.strip().lower() in ("1", "true", "on", "yes")
+    for key in DEFAULTS:
+        val = os.environ.get("PROMPT_UPGRADER_" + key.upper())
+        if val:
+            cfg[key] = val
 
     cfg["mode"] = str(cfg["mode"]).strip().lower()
     if cfg["mode"] not in MODES:
         cfg["mode"] = DEFAULTS["mode"]
+    cfg["show"] = str(cfg["show"]).strip().lower()
+    if cfg["show"] not in SHOWS:
+        cfg["show"] = DEFAULTS["show"]
+    reply = re.sub(r"[^\w -]", "", str(cfg["reply"]), flags=re.UNICODE).strip().lower()[:30]
+    cfg["reply"] = reply or DEFAULTS["reply"]
     if isinstance(cfg["coach"], str):
         cfg["coach"] = cfg["coach"].strip().lower() in ("1", "true", "on", "yes")
     cfg["coach"] = bool(cfg["coach"])
@@ -196,11 +178,83 @@ def should_skip(prompt, cfg, transcript_path):
     return False
 
 
-def build_context(cfg):
-    return INSTRUCTIONS.format(
-        mode_rule=MODE_RULES[cfg["mode"]],
-        coach_rule=COACH_RULE if cfg["coach"] else "",
+# --- once-per-session bookkeeping -------------------------------------------
+
+def _state_path(session_id):
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", str(session_id or ""))[:100]
+    return os.path.join(STATE_DIR, safe) if safe else None
+
+
+def protocol_sent(session_id):
+    path = _state_path(session_id)
+    return bool(path) and os.path.isfile(path)
+
+
+def mark_protocol_sent(session_id):
+    path = _state_path(session_id)
+    if not path:
+        return
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(VERSION)
+        _cleanup_state()
+    except OSError:
+        pass
+
+
+def _cleanup_state():
+    now = time.time()
+    try:
+        for name in os.listdir(STATE_DIR):
+            p = os.path.join(STATE_DIR, name)
+            if now - os.path.getmtime(p) > STATE_MAX_AGE:
+                os.remove(p)
+    except OSError:
+        pass
+
+
+# --- context builders --------------------------------------------------------
+
+def protocol_text():
+    return PROTOCOL.format(version=VERSION)
+
+
+def marker(cfg):
+    return "[prompt-upgrader mode={mode} show={show} reply={reply} coach={coach}]".format(
+        mode=cfg["mode"], show=cfg["show"], reply=cfg["reply"],
+        coach="on" if cfg["coach"] else "off",
     )
+
+
+def emit(event, context):
+    out = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    sys.stdout.write(json.dumps(out, ensure_ascii=False))
+
+
+def handle_session_start(data, cfg):
+    if cfg["mode"] == "off":
+        return
+    emit("SessionStart", protocol_text())
+    mark_protocol_sent(data.get("session_id"))
+
+
+def handle_prompt(data, cfg):
+    prompt = (data.get("prompt") or "").strip()
+    if should_skip(prompt, cfg, data.get("transcript_path")):
+        return
+    session_id = data.get("session_id")
+    context = marker(cfg)
+    # Fallback: the protocol was not loaded at session start (for example the
+    # plugin was installed or switched on mid-session). Send it once now.
+    if not protocol_sent(session_id):
+        context = protocol_text() + "\n" + context
+        mark_protocol_sent(session_id)
+    emit("UserPromptSubmit", context)
 
 
 def main():
@@ -210,23 +264,11 @@ def main():
         return
     if not isinstance(data, dict):
         return
-
-    prompt = (data.get("prompt") or "").strip()
     cfg = load_config(data.get("cwd"))
-    if should_skip(prompt, cfg, data.get("transcript_path")):
-        return
-
-    out = {
-        "hookSpecificOutput": {
-            "hookEventName": "UserPromptSubmit",
-            "additionalContext": build_context(cfg),
-        }
-    }
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-    sys.stdout.write(json.dumps(out, ensure_ascii=False))
+    if data.get("hook_event_name") == "SessionStart":
+        handle_session_start(data, cfg)
+    else:
+        handle_prompt(data, cfg)
 
 
 if __name__ == "__main__":

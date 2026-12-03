@@ -7,7 +7,7 @@
 A plugin for [Claude Code](https://claude.com/claude-code)
 
 [![tests](https://github.com/yjjyz6s8dv-eng/prompt-upgrader/actions/workflows/tests.yml/badge.svg)](https://github.com/yjjyz6s8dv-eng/prompt-upgrader/actions/workflows/tests.yml)
-[![version](https://img.shields.io/badge/version-2.0.0-blue)](prompt-upgrader/CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.1.0-blue)](prompt-upgrader/CHANGELOG.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.10%2B-informational)](https://www.python.org/downloads/)
 
@@ -24,7 +24,7 @@ your message (any language)
         │
         ▼
   ┌─────────────┐   reply / "ok"     ──▶ passes through untouched
-  │  classify   │   simple question  ──▶ one precise line, then the answer
+  │  classify   │   simple question  ──▶ answered directly
   └─────────────┘   real task        ──▶ full upgrade ▼
         │
         ▼
@@ -34,7 +34,7 @@ your message (any language)
   key context missing? ──yes──▶ up to 3 short questions, in your language
         │ no
         ▼
-  Claude does the work and answers in your language
+  Claude does the work and answers in your language (or one you choose)
 ```
 
 **Example** (illustrative)
@@ -66,8 +66,14 @@ Start a new session. That's it: from now on every message is upgraded automatica
 | Skip the upgrade for one message | Start it with `*` |
 | Get a copy-ready prompt for another AI, without running it | `/prompt-upgrader:upgrade <your prompt>` |
 | Review the upgraded prompt before Claude starts | `/prompt-upgrader:settings mode confirm` |
+| Always get replies in English (or any language) | `/prompt-upgrader:settings reply english` |
+| Hide the upgraded prompt, use the fewest tokens | `/prompt-upgrader:settings show off` |
 | Get a short tip after bigger answers | `/prompt-upgrader:settings coach on` |
 | Turn it off | `/prompt-upgrader:settings mode off` |
+
+## Light on tokens
+
+The full rulebook is loaded once per session. Each message adds only a one-line marker of about 15 tokens, and the upgraded prompt shows in at most 4 lines. Compared with v2.0, a 30-message session uses about 86% fewer extra tokens. Details: [token cost](prompt-upgrader/README.md#token-cost).
 
 ## Built on evidence
 
